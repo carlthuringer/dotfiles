@@ -37,6 +37,7 @@ Emacs 31.
   exception to the =noweb-ref= scheme.
 
   #+begin_src elisp :tangle ~/.config/emacs/early-init.el :mkdirp yes
+    ;;; -*- lexical-binding: t -*-
     ;; Some things from emacs bedrock!
     ;; https://git.sh.ht/~ashton314/emacs-bedrock
 
@@ -77,6 +78,7 @@ Emacs 31.
   Here's the layout for the init file
 
   #+begin_src elisp :tangle ~/.config/emacs/init.el :mkdirp yes :noweb yes :no-export yes
+    ;;; -*- lexical-binding: t -*-
     <<initialization-performance>>
 
     <<bootstrapping>>
@@ -402,8 +404,8 @@ Well this is a whole thingy. [[https://github.com/minad/consult][Consult]]
      consult-theme :preview-key '(:debounce 0.2 any)
      consult-ripgrep consult-git-grep consult-grep
      consult-bookmark consult-recent-file consult-xref
-     consult--source-bookmark consult--source-file-register
-     consult--source-recent-file consult--source-project-recent-file
+     consult-source-bookmark consult-source-file-register
+     consult-source-recent-file consult-source-project-recent-file
      ;; :preview-key "M-."
      :preview-key '(:debounce 0.4 any))
 
@@ -807,7 +809,9 @@ Yes, the evil AI is even in my emacs configuration.
     ;; Private variable: wipes gptel's default backends so only the ones
     ;; defined below exist. May break on gptel upgrades — check here first.
     (setq gptel--known-backends nil)
-    (setq gptel-backend (gptel-make-anthropic "Claude" :key (gptel-api-key-from-auth-source "api.anthropic.com")))
+    ;; Pass the function, not its result, so the key is only looked up when
+    ;; a request is sent and a missing key can't abort this block.
+    (setq gptel-backend (gptel-make-anthropic "Claude" :key #'gptel-api-key-from-auth-source))
     (setq gptel-model 'claude-opus-5-5)
     (when (file-exists-p "~/.config/emacs/gptel-tools.el")
       (load "~/.config/emacs/gptel-tools.el"))
@@ -1220,10 +1224,13 @@ Handles dev tools, runtimes and languages, installation thereof. Better than ASD
     :hook (prog-mode . mise-mode))
 #+end_src
 ** Emacs Lisp
-I want to use lispy-mode when entering an elisp buffer.
+I want structural editing (paredit) when entering an elisp buffer.
 #+begin_src elisp
-  (use-package lispy
-    :hook (emacs-lisp-mode . lispy-mode))
+  (use-package paredit
+    :hook (emacs-lisp-mode . paredit-mode)
+    :config
+    ;; Keep M-s free for the consult search bindings
+    (keymap-unset paredit-mode-map "M-s" t))
 #+end_src
 ** Markdown Mode
    Soft-wrap prose and center it the same way we do for Org. =visual-line-mode=
