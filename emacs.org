@@ -1100,23 +1100,48 @@ A bespoke test mode for =node:test= style tests.
         (let ((test (replace-regexp-in-string "\\(\\.[cm]?js\\)\\'" ".test\\1" f)))
           (if (file-exists-p test) test (user-error "No test file: %s" test))))))
 
-  (defun my/node-test-name-at-point ()
-    "Name of the enclosing test(\"...\") call, if it's a plain string literal."
-    (save-excursion
-      (end-of-line)
-      (when (re-search-backward "^\\s-*test(\\s-*\"\\([^\"]+\\)\"" nil t)
-        (match-string-no-properties 1))))
+  (defun my/js-regexp-quote (s)
+    "Escape S for use as a JavaScript regex."
+    (replace-regexp-in-string "[][\\\\^$.|?*+(){}/]" "\\\\\\&" s))
 
-  (defun my/node-test (&optional at-point)
-    "Run node --test on the sibling test file.  With prefix arg, only the test at point."
+  (defun my/node-test-pattern-at-point ()
+    "JS regex matching the test()/it()/describe() call enclosing point, or nil.
+  Template-literal names have each ${...} replaced by `.*'."
+    (when-let* ((call (treesit-parent-until
+                       (treesit-node-at (point))
+                       (lambda (n)
+                         (and (equal (treesit-node-type n) "call_expression")
+                              (member (treesit-node-text
+                                       (treesit-node-child-by-field-name n "function") t)
+                                      '("test" "it" "describe"))))
+                       t))
+                (arg (treesit-node-child
+                      (treesit-node-child-by-field-name call "arguments") 0 t)))
+      (pcase (treesit-node-type arg)
+        ("string"
+         (concat "^" (my/js-regexp-quote (substring (treesit-node-text arg t) 1 -1)) "$"))
+        ("template_string"
+         (let ((pos (1+ (treesit-node-start arg))) parts)
+           (dolist (sub (treesit-filter-child
+                         arg (lambda (c) (equal (treesit-node-type c) "template_substitution"))))
+             (push (my/js-regexp-quote (buffer-substring-no-properties pos (treesit-node-start sub))) parts)
+             (push ".*" parts)
+             (setq pos (treesit-node-end sub)))
+           (push (my/js-regexp-quote (buffer-substring-no-properties pos (1- (treesit-node-end arg)))) parts)
+           (concat "^" (apply #'concat (nreverse parts)) "$"))))))
+
+  (defun my/node-test (&optional whole-file)
+    "DWIM node:test runner.
+  Inside a test: run just that test.  Elsewhere, or with prefix arg: run the whole file."
     (interactive "P")
     (let* ((file (my/node-test-file))
-           (name (and at-point (my/node-test-name-at-point)))
+           (pattern (and (not whole-file)
+                         (equal file (buffer-file-name))
+                         (my/node-test-pattern-at-point)))
            (default-directory (file-name-directory file)))
       (compile (concat "NO_COLOR=1 node --test --test-reporter=spec"
-                       (when name
-                         (format " --test-name-pattern=%s"
-                                 (shell-quote-argument (concat "^" (regexp-quote name) "$"))))
+                       (when pattern
+                         (format " --test-name-pattern=%s" (shell-quote-argument pattern)))
                        " " (shell-quote-argument (file-name-nondirectory file))))))
 
   (with-eval-after-load 'js
